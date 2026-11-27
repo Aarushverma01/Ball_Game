@@ -1,0 +1,80 @@
+name: Update Premier League Data
+
+on:
+  # Run daily at 06:00 UTC (11:30 IST) — after overnight European matches settle
+  schedule:
+    - cron: "0 6 * * *"
+
+  # Allow manual trigger from the GitHub Actions UI at any time
+  workflow_dispatch:
+
+jobs:
+  update-data:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          # Fetch full history so git commit works correctly
+          fetch-depth: 0
+
+      - name: Set up Python 3.11
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: "pip"
+
+      - name: Install dependencies
+        run: pip install -r requirements.txt
+
+      - name: Run incremental data update + pipeline
+        run: python -m src.updater
+        # updater.py handles network errors gracefully —
+        # if the FPL API is unreachable it logs a warning and exits 0.
+
+      - name: Check if database was updated
+        id: check_changes
+        run: |
+          if git diff --quiet data/football.db; then
+            echo "changed=false" >> $GITHUB_OUTPUT
+          else
+            echo "changed=true" >> $GITHUB_OUTPUT
+          fi
+
+      # ── Option A (default): Commit updated database directly to the repo ──
+      # This keeps data in-repo for small databases (< 100 MB). If your DB
+      # grows larger, switch to Option B (see below) and use Git LFS or an
+      # external store such as an S3 bucket or Supabase.
+      - name: Commit updated database (Option A — small DB)
+        if: steps.check_changes.outputs.changed == 'true'
+        run: |
+          git config --global user.name "github-actions[bot]"
+          git config --global user.email "github-actions[bot]@users.noreply.github.com"
+          git add data/football.db
+          git commit -m "chore: auto-update Premier League data [$(date -u '+%Y-%m-%d %H:%M UTC')]"
+          git push
+
+      - name: No new data — skipping commit
+        if: steps.check_changes.outputs.changed == 'false'
+        run: echo "No new matches found. Database unchanged."
+
+# ── Option B — External Storage Approach (recommended for large databases) ──
+# If football.db grows above ~100 MB, store it outside git:
+#
+# 1. Add data/football.db to .gitignore
+# 2. Use Git LFS: `git lfs track "data/football.db"` (requires GitHub LFS quota)
+#    OR
+# 3. Upload to cloud storage in the workflow, e.g. AWS S3:
+#
+#   - name: Upload DB to S3
+#     uses: jakejarvis/s3-sync-action@v0.5.1
+#     with:
+#       args: --acl private
+#     env:
+#       AWS_S3_BUCKET: your-bucket-name
+#       AWS_ACCESS_KEY_ID: ${{ secrets.AWS_ACCESS_KEY_ID }}
+#       AWS_SECRET_ACCESS_KEY: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
+#       SOURCE_DIR: data
+#
+#   Then download it at the start of the job before running the updater.
