@@ -74,8 +74,8 @@ FPL API (fantasy.premierleague.com)        football-data.co.uk (boxscores CSV)
 ### 1. Clone & Install
 
 ```bash
-git clone https://github.com/YOUR_USERNAME/football-analytics.git
-cd football-analytics
+git clone https://github.com/Aarushverma01/Ball_Game.git
+cd Ball_Game
 python -m venv .venv
 # Windows
 .venv\Scripts\activate
